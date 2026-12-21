@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 import streamlit as st
 
-st.set_page_config(page_title="MCI Identification Tool", layout="wide")
+st.set_page_config(page_title="LCP Classification Tool", layout="wide")
 
 
 def ensure_compatible_environment():
@@ -105,7 +105,7 @@ MODEL_CONFIG = {
 
 EDUCATION_LABELS = {
     1: "Illiterate",
-    2: "Less than Middle school",
+    2: "Less than middle school",
     3: "Middle school and above",
 }
 GENDER_LABELS = {0: "Female", 1: "Male"}
@@ -212,7 +212,7 @@ def check_model(bundle, standardizer, expected_features):
             raise ValueError(f"RF model {index} expects different standardized columns.")
         classes = np.asarray(estimator.classes_)
         if classes.shape != (2,) or set(classes.tolist()) != {0, 1}:
-            raise ValueError("Saved models must use class 0 for non-MCI and class 1 for MCI.")
+            raise ValueError("Saved models must use class 0 for non-LCP and class 1 for LCP.")
         estimators.append(estimator)
         class_indices.append(int(np.flatnonzero(classes == 1)[0]))
     return {
@@ -290,7 +290,7 @@ def get_shap_values(context, raw_frame, scaled_frame, expected_probability):
     if not np.isfinite(values).all() or not np.isfinite(base_value):
         raise ValueError("The SHAP explanation contains invalid values.")
     if not np.isclose(base_value + values.sum(), expected_probability, atol=1e-6, rtol=1e-6):
-        raise ValueError("The SHAP explanation does not match the displayed mean MCI probability.")
+        raise ValueError("The SHAP explanation does not match the displayed mean study-defined LCP probability.")
     return base_value, values
 
 
@@ -312,11 +312,11 @@ def show_shap_explanation(context, raw_frame, result):
     )
     display_names = [SHAP_FEATURE_NAMES[feature] for feature in raw_frame.columns]
     st.subheader("📊 Force Plot")
-    st.caption("Red increases and blue decreases the model's MCI probability relative to its baseline.")
+    st.caption("Red increases and blue decreases the estimated probability of study-defined LCP classification relative to the model baseline.")
     force_plot = shap.force_plot(
         base_value, values,
         features=get_display_values(raw_frame), feature_names=display_names,
-        out_names="MCI probability", matplotlib=False, contribution_threshold=0,
+        out_names="Study-defined LCP probability", matplotlib=False, contribution_threshold=0,
     )
     force_html = (
         "<!doctype html><html><head><meta charset='utf-8'>"
@@ -326,7 +326,7 @@ def show_shap_explanation(context, raw_frame, result):
         + "</body></html>"
     )
     if callable(getattr(st, "iframe", None)):
-        st.iframe(force_html, height=300, alt="Individual SHAP force plot for MCI probability")
+        st.iframe(force_html, height=300, alt="Individual SHAP force plot for study-defined LCP probability")
     else:
         import streamlit.components.v1 as components
         components.html(force_html, height=300, scrolling=True)
@@ -341,7 +341,11 @@ def main():
         format_func=population_labels.get, label_visibility="collapsed",
     )
     config = MODEL_CONFIG[model_option]
-    st.title(f"MCI screening in adults with {model_option.lower()}")
+    st.title(f"Study-defined LCP classification in adults with {model_option.lower()}")
+    st.info(
+        "This tool estimates the probability of classification as low cognitive performance (LCP) "
+        "under the operational definition used in this study. The output is not a clinical diagnosis."
+    )
     try:
         context = check_model(config["bundle"], config["standardizer"], config["features"])
     except Exception as error:
@@ -367,13 +371,13 @@ def main():
                     input_data[feature] = st.number_input(
                         label, key=key, help=help_text, **NUMERICAL_INPUTS[feature]
                     )
-        submitted = st.form_submit_button("Calculate MCI probability", type="primary")
+        submitted = st.form_submit_button("Calculate study-defined LCP probability", type="primary")
 
     if submitted:
         try:
             raw_frame = make_input_frame(input_data, context["features"])
             result = predict_probability(context, raw_frame)
-            st.metric("MCI probability", f"{result['probability']:.1%}")
+            st.metric("Probability of study-defined LCP classification", f"{result['probability']:.1%}")
         except Exception as error:
             st.error(f"Prediction failed: {error}")
             return
